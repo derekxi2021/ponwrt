@@ -341,6 +341,12 @@ else
   say "package/luci-app-temp-status already exists, skipping."
 fi
 
+# ---------------------------------------------------------------------------
+# 将 airoha-xpon 每 10 秒一次的 PLOAMd 心跳日志降级为 dev_dbg（避免日常刷屏）
+# ---------------------------------------------------------------------------
+say "Demoting airoha-xpon PLOAMd heartbeat logs to dev_dbg..."
+find feeds/pon_drivers/ package/feeds/pon_drivers/ -name "*.c" -exec sed -i '/PLOAMd: dest=/ s/dev_info/dev_dbg/' {} + 2>/dev/null || true
+
 say "diy.sh 执行完毕。"
 
 # ===========================================================================
