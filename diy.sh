@@ -347,6 +347,11 @@ fi
 say "Demoting airoha-xpon PLOAMd heartbeat logs to dev_dbg..."
 find feeds/pon_drivers/ package/feeds/pon_drivers/ -name "*.c" -exec sed -i '/PLOAMd: dest=/ s/dev_info/dev_dbg/' {} + 2>/dev/null || true
 
+# ---------------------------------------------------------------------------
+# 去掉没有wifi机型的信道扫描功能
+# --------------------------------------------------------------------------
+sed -i '/define Device\/nokia_xg-040g-mf-common/,/endef/ s/airoha-pond/airoha-pond -wpad-openssl -hostapd-common -iwinfo/' target/linux/airoha/image/an7583.mk
+
 say "diy.sh 执行完毕。"
 
 # ===========================================================================
