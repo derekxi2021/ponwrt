@@ -352,6 +352,23 @@ find feeds/pon_drivers/ package/feeds/pon_drivers/ -name "*.c" -exec sed -i '/PL
 # --------------------------------------------------------------------------
 sed -i '/define Device\/nokia_xg-040g-mf-common/,/endef/ s/airoha-pond/airoha-pond -wpad-openssl -hostapd-common -iwinfo/' target/linux/airoha/image/an7583.mk
 
+# ========================================================
+# 1. 检查仓库中是否已存在 airoha-qos，若不存在则自动拉取上游 PR #70 合并
+# ========================================================
+if ! find package/ feeds/ -maxdepth 4 -name "*airoha-qos*" | grep -q .; then
+  echo "未检测到 airoha-qos，正在从上游 pbs05/ponwrt 拉取 PR #70..."
+  git fetch https://github.com pull/70/head:pr-70
+  git merge --no-edit pr-70
+fi
+
+# ========================================================
+# 2. 确保 .config 中已启用 airoha-qos 及前端
+# ========================================================
+cat << 'EOF' >> .config
+CONFIG_PACKAGE_airoha-qos=y
+CONFIG_PACKAGE_luci-app-airoha-qos=y
+EOF
+
 say "diy.sh 执行完毕。"
 
 # ===========================================================================
