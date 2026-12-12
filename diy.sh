@@ -353,15 +353,15 @@ find feeds/pon_drivers/ package/feeds/pon_drivers/ -name "*.c" -exec sed -i '/PL
 sed -i '/define Device\/nokia_xg-040g-mf-common/,/endef/ s/airoha-pond/airoha-pond -wpad-openssl -hostapd-common -iwinfo/' target/linux/airoha/image/an7583.mk
 
 # ========================================================
-# 1. 检查仓库中是否已存在 airoha-qos，若不存在则自动拉取上游 PR #70 合并
+# 1. 检查仓库中是否已存在 airoha-qos，若不存在则直接从 PR #70 提取文件
 # ========================================================
 if ! find package/ feeds/ -maxdepth 4 -name "*airoha-qos*" | grep -q .; then
-  echo "未检测到 airoha-qos，正在从上游拉取 PR #70..."
-  git config user.email "action@github.com"
-  git config user.name "GitHub Action"
+  echo "未检测到 airoha-qos，正在从上游 PR #70 提取文件..."
   UPSTREAM_REPO="https://github.com""/pbs05/ponwrt.git"
-  git fetch "$UPSTREAM_REPO" pull/70/head:pr-70
-  git merge --no-edit pr-70
+  git fetch --depth=1 "$UPSTREAM_REPO" pull/70/head:pr-70
+
+  # 自动找出 PR #70 中涉及 airoha-qos 和 target/linux/airoha 的所有文件并直接提取
+  git ls-tree -r --name-only pr-70 | grep -E "(airoha-qos|target/linux/airoha/)" | xargs -r git checkout pr-70 --
 fi
 
 # ========================================================
