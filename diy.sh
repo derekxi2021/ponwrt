@@ -356,8 +356,11 @@ sed -i '/define Device\/nokia_xg-040g-mf-common/,/endef/ s/airoha-pond/airoha-po
 # 1. 检查仓库中是否已存在 airoha-qos，若不存在则自动拉取上游 PR #70 合并
 # ========================================================
 if ! find package/ feeds/ -maxdepth 4 -name "*airoha-qos*" | grep -q .; then
-  echo "未检测到 airoha-qos，正在从上游 pbs05/ponwrt 拉取 PR #70..."
-  git fetch https://github.com pull/70/head:pr-70
+  echo "未检测到 airoha-qos，正在从上游拉取 PR #70..."
+  git config user.email "action@github.com"
+  git config user.name "GitHub Action"
+  UPSTREAM_REPO="https://github.com""/pbs05/ponwrt.git"
+  git fetch "$UPSTREAM_REPO" pull/70/head:pr-70
   git merge --no-edit pr-70
 fi
 
