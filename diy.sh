@@ -301,34 +301,17 @@ find package/feeds -name "xray-core" 2>/dev/null || true
 [ -d "package/feeds/passwall_packages/sing-box" ] || die "passwall_packages sing-box missing!"
 
 # ---------------------------------------------------------------------------
-# 更新 mt76 驱动到上游最新版本（带 2026-11 月最新的 MCU 复位/死锁修复）
-# 同时修补与当前内核 WED 宏定义的参数兼容性
+# mt76 不再单独更新，用源码树自带版本
+#
+# 2026-12-15 实测：把 mt76 升到 2026-11-25 的 acb7b1c 后构建失败。
+# 树里 package/kernel/mt76/patches 的 100-mt76x02 和 101-mt76x2u
+# 两个补丁在该提交里已被上游合并，套用时 reversed/previously
+# applied 直接失败；原先注入的 999 补丁删掉
+# mtk_wed_device_ppe_check 的第 5 个参数也是反的，jzhou 当前 6.18
+# pending 补丁 797-01 里该宏及 stub 版都是 5 个参数。
+# 真要升 mt76，必须连同树里补丁集一起刷新并单独验证，不要只改
+# PKG_SOURCE_VERSION。
 # ---------------------------------------------------------------------------
-say "Updating mt76 driver package to latest upstream master..."
-MT76_MK="package/kernel/mt76/Makefile"
-if [ -f "$MT76_MK" ]; then
-  sed -i 's/^PKG_SOURCE_DATE:=.*/PKG_SOURCE_DATE:=2026-11-25/' "$MT76_MK"
-  sed -i 's/^PKG_SOURCE_VERSION:=.*/PKG_SOURCE_VERSION:=acb7b1c85c22400e1b737ce6efc36d2519482ebd/' "$MT76_MK"
-  sed -i 's/^PKG_MIRROR_HASH:=.*/PKG_MIRROR_HASH:=skip/' "$MT76_MK"
-
-  # 注入一个补丁：修补 mt7915_wed_check_ppe 宏参数数量与当前 6.18 内核兼容
-  mkdir -p package/kernel/mt76/patches
-  cat << 'EOF' > package/kernel/mt76/patches/999-fix-wed-ppe-check-compat.patch
---- a/mt7915/mac.c
-+++ b/mt7915/mac.c
-@@ -257,8 +257,7 @@ static void mt7915_wed_check_ppe(struct mt7915_dev *dev, struct sk_buff *skb,
- 	mtk_wed_device_ppe_check(&dev->mt76.mmio.wed, skb,
- 				 FIELD_GET(MT_DMA_PPE_CPU_REASON, info),
--				 FIELD_GET(MT_DMA_PPE_ENTRY, info),
--				 msta->wcid.idx);
-+				 FIELD_GET(MT_DMA_PPE_ENTRY, info));
- }
- 
- static int
-EOF
-
-  say "mt76 updated and compatibility patch applied successfully."
-fi
 
 # ---------------------------------------------------------------------------
 # 集成温度监控插件 luci-app-temp-status (支持显示 CPU/WiFi/Switch 温度)
