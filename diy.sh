@@ -372,6 +372,24 @@ CONFIG_PACKAGE_airoha-qos=y
 CONFIG_PACKAGE_luci-app-airoha-qos=y
 EOF
 
+# ---------------------------------------------------------------------------
+# 禁用 shadowsocks-rust / PassWall2 Rust 客户端及 rust host 编译触发源
+# ---------------------------------------------------------------------------
+say "Disabling shadowsocks-rust and rust host build triggers..."
+rm -rf build_dir/target-*/host/rustc-* build_dir/host/rust* logs/package/feeds/packages/rust 2>/dev/null || true
+
+for cfg in .config configs/an7581.config configs/an7583.config configs/release.config; do
+  if [ -f "$cfg" ]; then
+    sed -i '/CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_/d; /CONFIG_PACKAGE_shadowsocks-rust-/d; /CONFIG_PACKAGE_rust/d; /CONFIG_RUST_/d' "$cfg"
+    {
+      echo '# CONFIG_PACKAGE_rust is not set'
+      echo '# CONFIG_RUST_SCCACHE is not set'
+      echo '# CONFIG_PACKAGE_shadowsocks-rust-sslocal is not set'
+      echo '# CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Client is not set'
+    } >> "$cfg"
+  fi
+done
+
 say "diy.sh 执行完毕。"
 
 # ===========================================================================
