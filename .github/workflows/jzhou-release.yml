@@ -282,6 +282,56 @@ jobs:
           }
           echo ">>> ccache 已启用。"
 
+      # ----------------------------------------------------------------------
+      # Rust 工具链缓存
+      #
+      # #26（2026-12-12）没有任何 Rust 缓存，它快是因为当时 Rust CI 的
+      # 预编译 LLVM 产物还在；产物过期删除后 diy.sh 改成本地编 LLVM，
+      # rust/host 一轮要 2 小时出头。这里缓存编好并安装完的工具链：
+      # 第一轮照常编、编完存；之后 key 精确命中就整段跳过。
+      #
+      # 几个不能改的点：
+      # 1) key 必须在 diy.sh 之后算（diy.sh 会改 rust Makefile 的
+      #    download-ci-llvm），且只做 exact hit、不设 restore-keys：
+      #    feed 未钉版，rust 包或工具链一变就该重编，不能拿旧的凑。
+      # 2) 不能缓存旧 stamp 文件名。CONFIG_AUTOREMOVE 没开时，
+      #    .prepared 后缀里的 md5 含包文件的 mtime（include/depends.mk
+      #    的 find_md5），每轮 fresh clone 都不一样，恢复旧名等于没有。
+      #    正确做法是恢复时用 make val. 问出当轮期望的 stamp 路径，
+      #    再按 prepared -> configured -> built -> installed 顺序 touch。
+      # 3) 应用缓存必须在 tools/toolchain 之后：make val. 算 stamp 名要
+      #    用 staging_dir/host/bin/mkhash，那是 tools 阶段才编出来的；
+      #    也顺带保证晚于 diy.sh 里 rm -rf build_dir/target-*/host/rustc-*。
+      # 4) key 含 matrix.target：两个 target 工具链实际相同，但并行
+      #    job 抢同一个 key 保存会冲突，代价是存两份。
+      # 5) sccache 不用：它只包 rustc，包不住 LLVM 的 C++，正是慢的那块。
+      # ----------------------------------------------------------------------
+      - name: Compute Rust toolchain cache key
+        id: rust_cache
+        working-directory: work
+        run: |
+          # rust 包全部文件（Makefile 已被 diy.sh 改过、patches、Config.in、
+          # rust-*.mk）+ 树里的 rust include + 影响工具链的 config 行。
+          # 内容 hash，不带 mtime：同内容每轮算出来一样。
+          {
+            find feeds/packages/lang/rust -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+            sha256sum include/rust*.mk
+            grep -E '^CONFIG_(ARCH|CPU_TYPE|LIBC|USE_MUSL|GCC_VERSION|BINUTILS_VERSION|TARGET_OPTIMIZATION|TARGET_SUFFIX|BUILD_SUFFIX|AUTOREMOVE)=' .config || true
+            echo "runner=ubuntu-24.04"
+            gcc --version | head -n 1
+          } | sha256sum | awk '{print $1}' > /tmp/rust_hash.txt
+          echo "hash=$(cat /tmp/rust_hash.txt)" >> "$GITHUB_OUTPUT"
+          echo ">>> Rust toolchain cache hash: $(cat /tmp/rust_hash.txt)"
+          grep -m1 '^PKG_VERSION:=' feeds/packages/lang/rust/Makefile || true
+
+      - name: Restore Rust toolchain cache
+        id: cache_rust
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.rust-toolchain-cache
+          key: ponwrt-jzhou-rust-v1-${{ matrix.target }}-${{ steps.rust_cache.outputs.hash }}
+          # 故意不设 restore-keys：工具链只认精确命中。
+
       - name: Setup ccache
         run: |
           mkdir -p "$CCACHE_DIR"
@@ -325,6 +375,58 @@ jobs:
           echo ">>> tools/install elapsed    : $((t1 - t0))s"
           echo ">>> toolchain/install elapsed: $((t2 - t1))s"
 
+      # 命中才应用。坏缓存（rustc 跑不起来、make 问不出路径）一律清掉
+      # 走正常编译，绝不让构建死在缓存上；这一步永远 exit 0。
+      - name: Apply Rust toolchain cache
+        if: steps.cache_rust.outputs.cache-hit == 'true'
+        working-directory: work
+        env:
+          RUST_CACHE_DIR: /home/runner/.rust-toolchain-cache
+        run: |
+          cache="${RUST_CACHE_DIR:-/home/runner/.rust-toolchain-cache}"
+          # 直接问 OpenWrt 自己的 make 要当轮路径，不自己推导目录名和
+          # .prepared 的 md5 后缀（后缀含 mtime，每轮都变，见上面注释）。
+          rust_var() {
+            TOPDIR="$PWD" make --no-print-directory -r \
+              -C package/feeds/packages/rust \
+              BUILD_SUBDIR="package/feeds/packages/rust" "val.$1" 2>/dev/null
+          }
+          prepared="$(rust_var HOST_STAMP_PREPARED)"
+          configured="$(rust_var HOST_STAMP_CONFIGURED)"
+          built="$(rust_var HOST_STAMP_BUILT)"
+          installed="$(rust_var HOST_STAMP_INSTALLED)"
+          staging="$(rust_var STAGING_DIR)"
+          if [ -z "$prepared" ] || [ -z "$configured" ] || [ -z "$built" ] \
+             || [ -z "$installed" ] || [ -z "$staging" ]; then
+            echo ">>> [警告] 问不出 rust stamp 路径，放弃缓存，正常编译。"
+            exit 0
+          fi
+          if ! "$cache/host/bin/rustc" --version >/dev/null 2>&1; then
+            echo ">>> [警告] 缓存里的 rustc 跑不起来，放弃缓存，正常编译。"
+            exit 0
+          fi
+          echo ">>> Rust 工具链缓存命中：$("$cache/host/bin/rustc" --version)"
+          mkdir -p "$staging/host" "$(dirname "$prepared")" "$(dirname "$installed")"
+          cp -a "$cache/host/." "$staging/host/"
+          if ! "$staging/host/bin/rustc" --version >/dev/null 2>&1 \
+             || ! "$staging/host/bin/cargo" --version >/dev/null 2>&1; then
+            echo ">>> [警告] 装回的 rustc/cargo 验证失败，清掉缓存内容，正常编译。"
+            rm -rf "$staging/host" "$(dirname "$prepared")"
+            rm -f "$installed"
+            exit 0
+          fi
+          # 顺序和时间都不能错：AUTOREBUILD 的 rdep 要求 .prepared 比
+          # 包目录所有文件新、.built 比 build 目录所有文件新，make 本身
+          # 要求 prepared <= configured <= built <= installed。
+          touch "$prepared";   sleep 0.1
+          touch "$configured"; sleep 0.1
+          touch "$built";      sleep 0.1
+          touch "$installed"
+          echo ">>> 已装回 Rust 工具链并重建当轮 stamp："
+          ls -la "$(dirname "$prepared")" "$installed"
+          "$staging/host/bin/rustc" --version
+          "$staging/host/bin/cargo" --version
+
       - name: Build ${{ matrix.target }}
         working-directory: work
         #run: make -j"$(nproc)"
@@ -335,13 +437,66 @@ jobs:
           t1=$(date +%s)
           echo ">>> target/packages build elapsed: $((t1 - t0))s"
 
-      - name: Print rust build logs on failure
+      # 主构建后段失败（比如 mt76）也不该白编 2 小时 Rust：always()，
+      # 只要 rustc 真的装好能跑就打包。只在 miss 时存，同 key 重复
+      # save 会被 actions/cache 拒绝。
+      # 缓存内容是整份 $(STAGING_DIR)/host：这个目录不是 host 包的
+      # 标准安装位（那是 staging_dir/hostpkg），实际基本只有 rust 自己
+      # 写这里；万一带上别的包的残留文件，那些包的 stamp 不在缓存里，
+      # 下一轮照样重编重装覆盖。stamp 不缓存，恢复时按当轮重建。
+      - name: Pack Rust toolchain cache
+        id: rust_pack
+        if: always() && steps.cache_rust.outputs.cache-hit != 'true'
+        working-directory: work
+        env:
+          RUST_CACHE_DIR: /home/runner/.rust-toolchain-cache
+        run: |
+          cache="${RUST_CACHE_DIR:-/home/runner/.rust-toolchain-cache}"
+          staging="$(TOPDIR="$PWD" make --no-print-directory -r \
+            -C package/feeds/packages/rust \
+            BUILD_SUBDIR="package/feeds/packages/rust" val.STAGING_DIR 2>/dev/null)"
+          if [ -z "$staging" ] || ! "$staging/host/bin/rustc" --version >/dev/null 2>&1 \
+             || ! "$staging/host/bin/cargo" --version >/dev/null 2>&1; then
+            echo ">>> Rust 工具链没编完或验证不过，本轮不存缓存。"
+            exit 0
+          fi
+          rm -rf "$cache"
+          mkdir -p "$cache/host"
+          cp -a "$staging/host/." "$cache/host/"
+          "$staging/host/bin/rustc" --version > "$cache/rustc-version.txt"
+          du -sh "$cache"
+          # 没写 ready 就等于不存，下面 save 的条件自然不成立。
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          echo ">>> Rust 工具链已打包：$(cat "$cache/rustc-version.txt")"
+
+      - name: Save Rust toolchain cache
+        if: always() && steps.cache_rust.outputs.cache-hit != 'true' && steps.rust_pack.outputs.ready == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.rust-toolchain-cache
+          key: ponwrt-jzhou-rust-v1-${{ matrix.target }}-${{ steps.rust_cache.outputs.hash }}
+
+      # BUILD_LOG=1 时真正的报错只在 logs/ 里。之前这里只打印 Rust，
+      # mt76 失败时日志里什么都看不到。改成打印所有含失败标记的包日志，
+      # 并把整个 logs/ 上传成 artifact。
+      - name: Print failed package logs on failure
         if: failure()
         working-directory: work
         run: |
-          echo "================ RUST FAILURE LOGS ================"
-          find logs build_dir -iname '*rust*' -type f 2>/dev/null | grep -E 'log|compile|error' | head -n 20 || true
-          find logs -path '*rust*' -type f -exec sh -c 'echo "--- $1 ---"; tail -n 100 "$1"' _ {} \; 2>/dev/null || true
+          echo "================ FAILED PACKAGE LOGS ================"
+          grep -rlE '\*\*\* .*Error [0-9]+|Patch failed|Hunk .*FAILED|previously applied|error:' logs 2>/dev/null | head -n 20 | while read -r f; do
+            echo "--- $f ---"
+            tail -n 150 "$f"
+          done || true
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ matrix.target }}
+          path: work/logs
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Show ccache stats & build summary
         if: always()
