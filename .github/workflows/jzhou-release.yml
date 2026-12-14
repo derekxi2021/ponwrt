@@ -141,7 +141,17 @@ jobs:
           sha256sum source/configs/*.config source/feeds.conf.default source/diy.sh \
             | sha256sum | awk '{print $1}' > /tmp/cfg_hash.txt
           echo "hash=$(cat /tmp/cfg_hash.txt)" >> "$GITHUB_OUTPUT"
-          echo ">>> Config/feed/diy hash: $(cat /tmp/cfg_hash.txt)"
+
+          {
+            grep -vE '^[[:space:]]*(#|$)' "source/configs/${{ matrix.target }}.config" 2>/dev/null || true
+            grep -vE '^[[:space:]]*(#|$)' "source/configs/release.config" 2>/dev/null || true
+            grep -vE '^[[:space:]]*(#|$)' "source/feeds.conf.default" 2>/dev/null || true
+            grep -vE '^[[:space:]]*(#|$)' "source/diy.sh" 2>/dev/null || true
+          } | sha256sum | awk '{print $1}' > /tmp/ccache_hash.txt
+          echo "ccache_hash=$(cat /tmp/ccache_hash.txt)" >> "$GITHUB_OUTPUT"
+
+          echo ">>> Config/feed/diy hash : $(cat /tmp/cfg_hash.txt)"
+          echo ">>> Target ccache hash   : $(cat /tmp/ccache_hash.txt)"
 
       - name: Restore downloaded packages cache
         id: cache_dl
@@ -157,7 +167,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: /home/runner/.ccache
-          key: ponwrt-jzhou-ccache-${{ matrix.target }}-${{ steps.cache_hash.outputs.hash }}
+          key: ponwrt-jzhou-ccache-${{ matrix.target }}-${{ steps.cache_hash.outputs.ccache_hash }}
           restore-keys: |
             ponwrt-jzhou-ccache-${{ matrix.target }}-
 
@@ -303,7 +313,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: /home/runner/.ccache
-          key: ponwrt-jzhou-ccache-${{ matrix.target }}-${{ steps.cache_hash.outputs.hash }}-${{ github.run_id }}
+          key: ponwrt-jzhou-ccache-${{ matrix.target }}-${{ steps.cache_hash.outputs.ccache_hash }}-${{ github.run_id }}
 
       - name: Collect itb images
         working-directory: work
