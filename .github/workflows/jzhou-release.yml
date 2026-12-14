@@ -62,6 +62,7 @@ concurrency:
 env:
   UPSTREAM_REPO: ${{ inputs.upstream_repo || 'jzhou404gmail/ponwrt' }}
   UPSTREAM_REF: ${{ inputs.upstream_ref || 'master' }}
+  CCACHE_DIR: /home/runner/.ccache
 
 jobs:
   build:
@@ -86,6 +87,7 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
           sudo apt-get clean
+          df -h /
 
       - name: Install build dependencies
         env:
@@ -132,29 +134,40 @@ jobs:
           echo ">>> feeds.conf.default 内容："
           cat work/feeds.conf.default
 
+      - name: Compute cache key hash
+        id: cache_hash
+        run: |
+          {
+            sha256sum source/configs/*.config source/feeds.conf.default source/diy.sh
+          } | sha256sum | awk '{print $1}' > /tmp/cfg_hash.txt
+          echo "hash=$(cat /tmp/cfg_hash.txt)" >> "$GITHUB_OUTPUT"
+
       - name: Restore downloaded packages cache
+        id: cache_dl
         uses: actions/cache/restore@v4
         with:
           path: work/dl
-          key: ponwrt-jzhou-dl-${{ hashFiles('source/configs/*.config') }}
+          key: ponwrt-jzhou-dl-${{ steps.cache_hash.outputs.hash }}
           restore-keys: |
             ponwrt-jzhou-dl-
 
       - name: Restore ccache
+        id: cache_ccache
         uses: actions/cache/restore@v4
         with:
           path: /home/runner/.ccache
-          key: ponwrt-jzhou-ccache-${{ matrix.target }}-${{ hashFiles('source/configs/*.config') }}
+          key: ponwrt-jzhou-ccache-${{ matrix.target }}-${{ steps.cache_hash.outputs.hash }}
           restore-keys: |
             ponwrt-jzhou-ccache-${{ matrix.target }}-
 
-      - name: Cache Go build cache
-        uses: actions/cache@v4
+      - name: Restore Go cache
+        id: cache_go
+        uses: actions/cache/restore@v4
         with:
           path: |
             work/tmp/go-build
             work/dl/go-mod-cache
-          key: ponwrt-jzhou-go-${{ matrix.target }}-${{ hashFiles('source/configs/*.config') }}
+          key: ponwrt-jzhou-go-${{ matrix.target }}-${{ steps.cache_hash.outputs.hash }}
           restore-keys: |
             ponwrt-jzhou-go-${{ matrix.target }}-
 
@@ -178,7 +191,6 @@ jobs:
       - name: Verify geodata source
         working-directory: work
         run: |
-          # 构建前最后确认一次 geo 数据的来源
           if [ -d feeds/packages/net/v2ray-geodata ]; then
             echo ">>> [警告] packages feed 的旧版 v2ray-geodata 仍然存在，数据可能被遮挡！"
           else
@@ -212,26 +224,63 @@ jobs:
 
       - name: Setup ccache
         run: |
-          mkdir -p /home/runner/.ccache
-          ccache -M 5G
+          mkdir -p "$CCACHE_DIR"
+          ccache -M 8G
           ccache -o compression=true
-          echo ">>> ccache stats before build (cumulative):"
-          ccache -s || true
+          ccache -z || true
+          echo ">>> ccache stats after zeroing:"
+          ccache -sv || ccache -s || true
 
       - name: Download sources
         working-directory: work
         run: make download -j"$(nproc)"
 
-      - name: Build ${{ matrix.target }}
+      - name: Build tools and toolchain
         working-directory: work
-        env:
-          CCACHE_DIR: /home/runner/.ccache
-        #run: make -j"$(nproc)"
-        # 开启 QUIET 模式或重定向 warning，只输出当前正在编译哪个包以及关键 Error
-        run: make -j"$(nproc)" BUILD_LOG=1
+        run: |
+          t0=$(date +%s)
+          make tools/install -j"$(nproc)" BUILD_LOG=1
+          t1=$(date +%s)
+          make toolchain/install -j"$(nproc)" BUILD_LOG=1
+          t2=$(date +%s)
+          echo ">>> tools/install: $((t1 - t0))s | toolchain/install: $((t2 - t1))s"
+
+      - name: Build target and packages
+        working-directory: work
+        run: |
+          t0=$(date +%s)
+          make -j"$(nproc)" BUILD_LOG=1
+          t1=$(date +%s)
+          echo ">>> target/packages build: $((t1 - t0))s"
 
       - name: Show ccache stats
-        run: ccache -s || true
+        if: always()
+        run: |
+          ccache -sv || ccache -s || true
+          du -sh "$CCACHE_DIR" || true
+
+      - name: Save downloaded packages cache
+        if: always() && steps.cache_dl.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: work/dl
+          key: ponwrt-jzhou-dl-${{ steps.cache_hash.outputs.hash }}
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.ccache
+          key: ponwrt-jzhou-ccache-${{ matrix.target }}-${{ steps.cache_hash.outputs.hash }}-${{ github.run_id }}
+
+      - name: Save Go cache
+        if: always() && steps.cache_go.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            work/tmp/go-build
+            work/dl/go-mod-cache
+          key: ponwrt-jzhou-go-${{ matrix.target }}-${{ steps.cache_hash.outputs.hash }}
 
       - name: Collect itb images
         working-directory: work
@@ -274,14 +323,12 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          # 如果 tag 为空，自动以东八区时间生成年月日-时分（如 20261126-1605）
           if [ -z "$INPUT_TAG" ]; then
             RELEASE_TAG="$(TZ=Asia/Shanghai date +'%Y%m%d-%H%M')"
           else
             RELEASE_TAG="$INPUT_TAG"
           fi
 
-          # jzhou 源码构建的 tag 加 jzhou- 前缀，与 fork 区分
           if [[ "$RELEASE_TAG" != jzhou-* ]]; then
             RELEASE_TAG="jzhou-$RELEASE_TAG"
           fi
