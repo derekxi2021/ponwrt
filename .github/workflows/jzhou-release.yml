@@ -168,9 +168,9 @@ jobs:
           path: |
             work/tmp/go-build
             work/dl/go-mod-cache
-          key: ponwrt-jzhou-go-${{ matrix.target }}-${{ steps.cache_hash.outputs.hash }}
+          key: ponwrt-go-${{ matrix.target }}-${{ steps.cache_hash.outputs.hash }}
           restore-keys: |
-            ponwrt-jzhou-go-${{ matrix.target }}-
+            ponwrt-go-${{ matrix.target }}-
 
       - name: Log cache restore status
         run: |
@@ -232,6 +232,14 @@ jobs:
             configs/release.config > .config
           make defconfig
 
+      - name: Inspect rust dependencies and config
+        working-directory: work
+        run: |
+          echo "================ RUST / ZEROTIER / TAILSCALE IN .CONFIG ================"
+          grep -iE 'rust|shadowsocks-rust|tuic|rustdesk|librespeed|zerotier|tailscale' .config || true
+          echo "================ RUST REFERENCES IN PACKAGES / FEEDS / TARGET ============"
+          grep -rn 'feeds/packages/lang/rust\|+PACKAGE_rust\|select PACKAGE_rust\|DEPENDS.*rust' package/ feeds/ target/ 2>/dev/null | head -n 80 || true
+
       - name: Setup ccache
         run: |
           mkdir -p "$CCACHE_DIR"
@@ -272,6 +280,14 @@ jobs:
           make -j"$(nproc)" BUILD_LOG=1
           t1=$(date +%s)
           echo ">>> target/packages build elapsed: $((t1 - t0))s"
+
+      - name: Print rust build logs on failure
+        if: failure()
+        working-directory: work
+        run: |
+          echo "================ RUST FAILURE LOGS ================"
+          find logs build_dir -iname '*rust*' -type f 2>/dev/null | grep -E 'log|compile|error' | head -n 20 || true
+          find logs -path '*rust*' -type f -exec sh -c 'echo "--- $1 ---"; tail -n 100 "$1"' _ {} \; 2>/dev/null || true
 
       - name: Show ccache stats & build summary
         if: always()
