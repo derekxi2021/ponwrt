@@ -153,11 +153,18 @@ jobs:
           echo ">>> Config/feed/diy hash : $(cat /tmp/cfg_hash.txt)"
           echo ">>> Target ccache hash   : $(cat /tmp/ccache_hash.txt)"
 
+      # dl is shared by both targets and saved by an7581 only (see
+      # "Save downloaded packages cache" after Download sources).
+      # go-mod-cache lives in dl/ but belongs to the Go cache below,
+      # so keep it out of this one. Restore and save paths must match
+      # exactly, otherwise actions/cache computes a different version.
       - name: Restore downloaded packages cache
         id: cache_dl
         uses: actions/cache/restore@v4
         with:
-          path: work/dl
+          path: |
+            work/dl
+            !work/dl/go-mod-cache
           key: ponwrt-jzhou-dl-${{ steps.cache_hash.outputs.hash }}
           restore-keys: |
             ponwrt-jzhou-dl-
@@ -242,13 +249,38 @@ jobs:
             configs/release.config > .config
           make defconfig
 
-      - name: Inspect rust dependencies and config
+      # Hard gate, not just a printout: fail here in seconds instead of
+      # discovering an hour later that rust/host got queued, or that
+      # defconfig silently dropped ccache.
+      # PassWall2's Shadowsocks Rust Client is "default y if aarch64 ||
+      # x86_64" and selects shadowsocks-rust-sslocal (rust/host), so it
+      # must stay explicitly off in configs/release.config and diy.sh.
+      # Rust 本身去不掉（airoha-ponctl / airoha-pond 就是 Rust 写的），
+      # 这里只挡不要的 Rust 包：PassWall2 的 Rust 子选项 default y，
+      # 种子 config 不写就会被 defconfig 打开。挡在构建前，别编到一半才发现。
+      - name: Verify Rust scope and ccache enabled
         working-directory: work
         run: |
-          echo "================ RUST / ZEROTIER / TAILSCALE IN .CONFIG ================"
-          grep -iE 'rust|shadowsocks-rust|tuic|rustdesk|librespeed|zerotier|tailscale' .config || true
-          echo "================ RUST REFERENCES IN PACKAGES / FEEDS / TARGET ============"
-          grep -rn 'feeds/packages/lang/rust\|+PACKAGE_rust\|select PACKAGE_rust\|DEPENDS.*rust' package/ feeds/ target/ 2>/dev/null | head -n 80 || true
+          echo "================ RUST-RELATED LINES IN .CONFIG ================"
+          grep -E 'Shadowsocks_Rust|shadowsocks-rust|shadow-tls|PACKAGE_tuic|PACKAGE_rust[= ]|PACKAGE_airoha-pon' .config || true
+          grep -n 'download-ci-llvm' feeds/packages/lang/rust/Makefile || true
+          if grep -E '^CONFIG_PACKAGE_(luci-app-passwall2_INCLUDE_Shadowsocks_Rust_(Client|Server)|rust|shadowsocks-rust-.*|shadow-tls|tuic-.*)=[ym]$' .config; then
+            echo ">>> [错误] 上面的 Rust 包被选中了（PON 的 ponctl/pond 不算，那两个是必需的）。" >&2
+            echo ">>> 关掉对应的子选项/包再构建；只关 CONFIG_PACKAGE_rust 没用。" >&2
+            exit 1
+          fi
+          echo ">>> 不要的 Rust 包都没有被选中（ponctl/pond 保留）。"
+          echo "================ CCACHE IN .CONFIG ================"
+          grep -E '^CONFIG_(DEVEL|CCACHE|CCACHE_DIR)=' .config || true
+          grep -q '^CONFIG_DEVEL=y$' .config || {
+            echo ">>> [错误] .config 里没有 CONFIG_DEVEL=y，ccache 会被静默丢弃。" >&2
+            exit 1
+          }
+          grep -q '^CONFIG_CCACHE=y$' .config || {
+            echo ">>> [错误] .config 里没有 CONFIG_CCACHE=y。" >&2
+            exit 1
+          }
+          echo ">>> ccache 已启用。"
 
       - name: Setup ccache
         run: |
@@ -269,6 +301,18 @@ jobs:
           make download -j"$(nproc)"
           t1=$(date +%s)
           echo ">>> make download elapsed: $((t1 - t0))s"
+
+      # dl 之前只有 restore 没有 save，缓存永远不会更新。两个 target
+      # 共用一份 dl，只让 an7581 存，避免两个 job 抢同一个 key；
+      # exact hit 时跳过。path 必须和 restore 完全一致。
+      - name: Save downloaded packages cache
+        if: matrix.target == 'an7581' && steps.cache_dl.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            work/dl
+            !work/dl/go-mod-cache
+          key: ponwrt-jzhou-dl-${{ steps.cache_hash.outputs.hash }}
 
       - name: Build tools and toolchain
         working-directory: work
