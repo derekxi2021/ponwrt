@@ -331,19 +331,20 @@ jobs:
           path: /home/runner/.rust-toolchain-cache
           key: ponwrt-jzhou-rust-v1-${{ matrix.target }}-${{ steps.rust_cache.outputs.hash }}
           # 故意不设 restore-keys：工具链只认精确命中。
-
+          
       - name: Setup ccache
         run: |
           mkdir -p "$CCACHE_DIR"
           ccache -M 8G
           ccache -o compression=true
           ccache -o max_files=0 || true
+          ccache -o compiler_check="%compiler% -dumpfullversion"
           echo ">>> Restored ccache stats (before zeroing):"
           ccache -sv || ccache -s || true
           ccache -z || true
           echo ">>> ccache stats after zeroing for current run:"
           ccache -sv || ccache -s || true
-
+    
       - name: Download sources
         working-directory: work
         run: |
