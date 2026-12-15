@@ -403,6 +403,29 @@ else
   warn "$RUST_MK 里没有 download-ci-llvm 设置，上游可能已改结构，请人工确认。"
 fi
 
+# ttyd 适配 libwebsockets 5.1（lws_service 只跑一轮，不循环会启动即退出）
+if [ -d feeds/packages/utils/ttyd ]; then
+  mkdir -p feeds/packages/utils/ttyd/patches
+  cat > feeds/packages/utils/ttyd/patches/110-ttyd-lws51-loop.patch << 'PATCH'
+--- a/src/server.c
++++ b/src/server.c
+@@ -608,7 +608,9 @@ int main(int argc, char **argv) {
+     uv_signal_start(&signals[i], signal_cb, sig_nums[i]);
+   }
+
+-  lws_service(context, 0);
++  while (!force_exit) {
++    lws_service(context, 0);
++  }
+
+   for (int i = 0; i < sig_count; i++) {
+     uv_signal_stop(&signals[i]);
+PATCH
+  say "Added ttyd libwebsockets 5.1 loop patch."
+else
+  warn "feeds/packages/utils/ttyd 不存在，跳过 ttyd 补丁。"
+fi
+
 say "diy.sh 执行完毕。"
 
 # ===========================================================================
