@@ -1,0 +1,28 @@
+name: Test release permission
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Create and delete a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "perm-test-${{ github.run_id }}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --draft \
+            --title "permission test" \
+            --notes "probe"
+          gh release delete "perm-test-${{ github.run_id }}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --yes --cleanup-tag
+          echo "OK: token can create releases"
