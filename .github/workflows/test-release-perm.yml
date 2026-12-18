@@ -16,13 +16,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "perm-test-${{ github.run_id }}" \
+          echo probe > probe.txt
+          gh release create "jzhou-permtest-${{ github.run_id }}" probe.txt \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --draft \
-            --title "permission test" \
-            --notes "probe"
-          gh release delete "perm-test-${{ github.run_id }}" \
-            --repo "$GITHUB_REPOSITORY" \
-            --yes --cleanup-tag
-          echo "OK: token can create releases"
+            --title "perm test" \
+            --generate-notes \
+            --prerelease
+          gh release delete "jzhou-permtest-${{ github.run_id }}" \
+            --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
