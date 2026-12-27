@@ -40,9 +40,9 @@ fi
 
 say "diy.sh 开始执行（工作目录: $(pwd)）"
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # 1. luci feed 排序靠前且自带旧 passwall2，删掉防遮挡
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 say "Removing passwall copies shipped by the luci feed..."
 rm -rf feeds/luci/applications/luci-app-passwall2 feeds/luci/applications/luci-app-passwall
 rm -rf package/feeds/luci/luci-app-passwall2 package/feeds/luci/luci-app-passwall
@@ -55,16 +55,16 @@ rm -rf package/feeds/luci/luci-app-passwall2 package/feeds/luci/luci-app-passwal
 say "Removing jzhou feed-patch for deleted luci-app-passwall..."
 rm -rf feed-patches/luci/luci-app-passwall
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # 2. 删 packages feed 的旧 xray-core，让 passwall_packages 的新版透出来
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 say "Removing shadowed xray-core from packages feed..."
 rm -rf feeds/packages/net/xray-core
 rm -rf package/feeds/packages/xray-core
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # sing-box 去遮挡与 Go 编译内存保护（解决两周后上游更新导致的编译崩溃）
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 say "Removing shadowed sing-box from packages feed..."
 rm -rf feeds/packages/net/sing-box
 rm -rf package/feeds/packages/sing-box
@@ -78,24 +78,24 @@ if [ -f "$SB_MK" ]; then
   say "sing-box Makefile patched successfully."
 fi
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # miniupnpd 2.3.11: 020/030 两个 patch 已合并进上游，删掉冗余的
 # （见 immortalwrt/packages#2000/#2001，2026-10-16）
 # 040 只是日志级别优化，先删掉，等上游刷新
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 say "Removing redundant miniupnpd patches (already merged in 2.3.11)..."
 rm -f feeds/packages/net/miniupnpd/patches/020-descr-filter-fix.patch
 rm -f feeds/packages/net/miniupnpd/patches/030-allow-private-fix.patch
 rm -f feeds/packages/net/miniupnpd/patches/040-improve-logging.patch
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # 3. v2ray-geodata 去遮挡
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # 必须在下面的 feeds install 之前删：feeds/ 是源，package/feeds/ 是安装后的
 # 副本，两处都要清。用 mapfile + 显式判断，避免 `find | grep -v` 在无匹配时
 # grep 返回 1 被 pipefail 判成失败而中断整个步骤。
 # 注意：package/feeds/ 下是 symlink，find 不能加 -type d。
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 say "Removing shadowing v2ray-geodata from all feeds except passwall_packages..."
 mapfile -t GEO_DATA_DIRS < <(find feeds package/feeds -name "v2ray-geodata" 2>/dev/null | grep -v "passwall_packages" || true)
 if [ "${#GEO_DATA_DIRS[@]}" -eq 0 ]; then
@@ -107,15 +107,15 @@ else
   done
 fi
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # 4. passwall2 dns-in 补丁
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # 只在【确实存在该 bug】时才修补：
 #   - 文件/块找不到      -> 警告跳过，不中断构建
 #   - 已经修好           -> 跳过（幂等）
 #   - 多个 dns-in 入站块 -> 报错退出（不猜，交给人看）
 #   - 修补后仍未修好     -> 报错退出（保证不会带着坏配置编出固件）
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 say "Checking passwall2 dns-in patch..."
 UTIL_XRAY=$(find feeds/passwall2 -name "util_xray.lua" 2>/dev/null | head -1 || true)
 if [ -z "$UTIL_XRAY" ] || [ ! -f "$UTIL_XRAY" ]; then
@@ -163,17 +163,17 @@ else
   fi
 fi
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # 5. 重装这两个 feed，让上面的修改生效
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 say "Re-installing passwall feeds (no pin, use upstream latest)..."
 ./scripts/feeds install -f -a -p passwall2
 ./scripts/feeds install -f -a -p passwall_packages
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # 6. POST-INSTALL 清理：feeds install 装依赖时会查陈旧索引，
 #    把已删的 packages 版 v2ray-geodata / xray-core 又装回来，这里再清一次
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 say "Removing post-install v2ray-geodata stragglers..."
 mapfile -t GEO_STRAGGLERS < <(find package/feeds -name "v2ray-geodata" 2>/dev/null | grep -v "passwall_packages" || true)
 if [ "${#GEO_STRAGGLERS[@]}" -eq 0 ]; then
@@ -197,12 +197,12 @@ fi
 rm -rf build_dir/target-*/v2ray-geodata build_dir/target-*/xray-core 2>/dev/null || true
 rm -f staging_dir/target-*/pkginfo/v2ray-geodata.* staging_dir/target-*/pkginfo/xray-core.* 2>/dev/null || true
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # PassWall2 GOMEMLIMIT: 438MB 小内存机器，xray 堆无上限会把内存吃光
 # （2026-10-19、2026-10-28 两次 available 跌到 19MB 触发重启）。
 # 把 export 打进 feed 里的 init 脚本，固件自带，刷机后无需再手动补。
 # 插入位置与路由器上现有的第 2 行一致（sed '1a'），刷机前后行为相同。
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 say "Ensuring GOMEMLIMIT export in passwall2 init script..."
 PW2_INIT=$(find feeds/passwall2 -path '*root/etc/init.d/passwall2' 2>/dev/null | head -1 || true)
 if [ -z "$PW2_INIT" ]; then
@@ -218,7 +218,7 @@ else
   fi
 fi
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # libffi 缺失（2026-10-29 钉死）：libffi 是 base 树包，immortalwrt/packages
 # 不带它；jzhou 树 package/libs/libffi 不存在，pbs05 树有。
 # 于是整个构建树里没有 libffi，python3 的 _ctypes（--with-system-ffi）
@@ -227,7 +227,7 @@ fi
 # 已存在则跳过：pbs05 侧零变化，同一份 diy.sh 两边通用。
 # 2026-10-29 实测 svn export 在 trunk 下 path not found（默认分支与 master
 # 不一致），改用 curl 直取 master 上的文件，不走 SVN 桥。
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 say "Ensuring libffi package exists in tree..."
 if [ -d "package/libs/libffi" ]; then
   say "package/libs/libffi 已存在，跳过（幂等）。"
@@ -242,14 +242,14 @@ else
   fi
 fi
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # python3 _ctypes 缺 ffi.h（2026-10-28 jzhou 7583 构建失败，pbs05 正常）：
 # python3 用 --with-system-ffi 编译，_ctypes 必须有 staging 里的 ffi.h，
 # 但 feed 的 python3 Makefile 的 PKG_BUILD_DEPENDS 没列 libffi，
 # ffi.h 到不到位全看 .config 有没有别的东西顺带拉 libffi、以及构建顺序。
 # 这里直接把 libffi 加进构建依赖，保证它在 python3 编译前编好并进 staging。
 # 上游以后修了这里会自动跳过（幂等判断）。
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 say "Ensuring libffi is a build dependency of python3..."
 PY3_MK=$(find feeds/packages -path "*lang/python/python3/Makefile" 2>/dev/null | head -1 || true)
 if [ -z "$PY3_MK" ]; then
@@ -265,9 +265,9 @@ else
   fi
 fi
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # 7. 校验
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 say "Verifying passwall/geodata state..."
 [ -d "package/feeds/passwall_packages/v2ray-geodata" ] \
   || die "passwall_packages v2ray-geodata missing!"
@@ -300,7 +300,7 @@ find package/feeds -name "xray-core" 2>/dev/null || true
 
 [ -d "package/feeds/passwall_packages/sing-box" ] || die "passwall_packages sing-box missing!"
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # mt76 不再单独更新，用源码树自带版本
 #
 # 2026-12-15 实测：把 mt76 升到 2026-11-25 的 acb7b1c 后构建失败。
@@ -311,11 +311,11 @@ find package/feeds -name "xray-core" 2>/dev/null || true
 # pending 补丁 797-01 里该宏及 stub 版都是 5 个参数。
 # 真要升 mt76，必须连同树里补丁集一起刷新并单独验证，不要只改
 # PKG_SOURCE_VERSION。
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # 集成温度监控插件 luci-app-temp-status (支持显示 CPU/WiFi/Switch 温度)
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 say "Cloning luci-app-temp-status..."
 if [ ! -d "package/luci-app-temp-status" ]; then
   git clone --depth 1 https://github.com/gSpotx2f/luci-app-temp-status.git package/luci-app-temp-status
@@ -324,15 +324,15 @@ else
   say "package/luci-app-temp-status already exists, skipping."
 fi
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # 将 airoha-xpon 每 10 秒一次的 PLOAMd 心跳日志降级为 dev_dbg（避免日常刷屏）
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 say "Demoting airoha-xpon PLOAMd heartbeat logs to dev_dbg..."
 find feeds/pon_drivers/ package/feeds/pon_drivers/ -name "*.c" -exec sed -i '/PLOAMd: dest=/ s/dev_info/dev_dbg/' {} + 2>/dev/null || true
 
-# ---------------------------------------------------------------------------
+# —————————————————————————————————————
 # 去掉没有wifi机型的信道扫描功能
-# --------------------------------------------------------------------------
+# —————————————————————————————————————
 sed -i '/define Device\/nokia_xg-040g-mf-common/,/endef/ s/airoha-pond/airoha-pond -wpad-openssl -hostapd-common -iwinfo/' target/linux/airoha/image/an7583.mk
 
 # ========================================================
@@ -340,7 +340,7 @@ sed -i '/define Device\/nokia_xg-040g-mf-common/,/endef/ s/airoha-pond/airoha-po
 # ========================================================
 if ! find package/ feeds/ -maxdepth 4 -name "*airoha-qos*" | grep -q .; then
   echo "未检测到 airoha-qos，正在从上游 PR #70 提取文件..."
-  UPSTREAM_REPO="https://github.com""/pbs05/ponwrt.git"
+  UPSTREAM_REPO="https://github.com/pbs05/ponwrt.git"
   git fetch --depth=1 "$UPSTREAM_REPO" pull/70/head:pr-70
 
   # 自动找出 PR #70 中涉及 airoha-qos 和 target/linux/airoha 的所有文件并直接提取
@@ -355,25 +355,31 @@ CONFIG_PACKAGE_airoha-qos=y
 CONFIG_PACKAGE_luci-app-airoha-qos=y
 EOF
 
-# ---------------------------------------------------------------------------
-# 禁用 shadowsocks-rust / PassWall2 Rust 客户端及 rust host 编译触发源
-# ---------------------------------------------------------------------------
-say "Disabling shadowsocks-rust and rust host build triggers..."
+# —————————————————————————————————————
+# 禁用 shadowsocks-rust / PassWall2 Rust 客户端（代理不用 Rust；
+# ponctl/pond 的 Rust 由核心预编译工具链提供，见 release.config 的
+# CONFIG_RUST_TOOLCHAIN_PREBUILT，不要在这里删 CONFIG_RUST_* 行）
+# —————————————————————————————————————
+say "Disabling shadowsocks-rust and PassWall2 Rust client..."
 rm -rf build_dir/target-*/host/rustc-* build_dir/host/rust* logs/package/feeds/packages/rust 2>/dev/null || true
 
 for cfg in .config configs/an7581.config configs/an7583.config configs/release.config; do
   if [ -f "$cfg" ]; then
-    sed -i '/CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_/d; /CONFIG_PACKAGE_shadowsocks-rust-/d; /CONFIG_PACKAGE_rust/d; /CONFIG_RUST_/d' "$cfg"
+    sed -i '/CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_/d; /CONFIG_PACKAGE_shadowsocks-rust-/d' "$cfg"
     {
-      echo '# CONFIG_PACKAGE_rust is not set'
-      echo '# CONFIG_RUST_SCCACHE is not set'
       echo '# CONFIG_PACKAGE_shadowsocks-rust-sslocal is not set'
       echo '# CONFIG_PACKAGE_luci-app-passwall2_INCLUDE_Shadowsocks_Rust_Client is not set'
     } >> "$cfg"
   fi
 done
 
-# pon_userspace 仍引用已删除的 feed rust 路径，改指核心 include 并去掉 rust/host 依赖
+# —————————————————————————————————————
+# pon_userspace 仍引用已删除的 feed rust 路径（immortalwrt/packages
+# 2026-12-16 提交 3a9f8b5 删除 lang/rust，工具链移入核心 tools/rust），
+# 改指核心 include 并去掉 rust/host 依赖；核心 rust-package.mk 会自己
+# 加 USE_RUST_TOOLCHAIN:libstd-rust 构建依赖。
+# 上游修好后 sed 无匹配、grep 断言仍过，自动变空操作。
+# —————————————————————————————————————
 for mk in feeds/pon_userspace/airoha-ponctl/Makefile feeds/pon_userspace/airoha-pon-daemons/Makefile; do
   if [ -f "$mk" ]; then
     sed -i 's|include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk|include $(INCLUDE_DIR)/rust-package.mk|' "$mk"
