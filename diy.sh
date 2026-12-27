@@ -373,35 +373,17 @@ for cfg in .config configs/an7581.config configs/an7583.config configs/release.c
   fi
 done
 
-# ---------------------------------------------------------------------------
-# Rust 工具链改成本地编 LLVM，不下载 CI 预编译产物
-#
-# Rust 去不掉：airoha-ponctl（PON 控制）和 airoha-pond（OMCI/OAM 代理）
-# 本身就是 Rust 写的，两个 target 的机型 DEVICE_PACKAGES 都带它们，
-# luci-app-pon 也依赖它们。关掉 shadowsocks-rust 只是少编一个包。
-#
-# packages feed 的 rust Makefile 写死了 --set=llvm.download-ci-llvm=true，
-# 但 Rust CI 的 LLVM 产物过一段时间会被删除。2026-12-14 实测 rustc
-# 1.96.1 的 ci-artifacts 已 404，两个 target 都死在这里。改成 false
-# 后 LLVM 在 runner 上本地编译，慢，但不会因为产物过期而失败。
-# 上游哪天自己改成 false，这里会自动跳过（幂等）。
-# ---------------------------------------------------------------------------
-say "Disabling Rust CI LLVM download (artifacts expire and 404)..."
-RUST_MK="feeds/packages/lang/rust/Makefile"
-if [ ! -f "$RUST_MK" ]; then
-  warn "rust Makefile 未找到（$RUST_MK），跳过 download-ci-llvm 补丁。"
-elif grep -q 'llvm\.download-ci-llvm=false' "$RUST_MK"; then
-  say "download-ci-llvm 已是 false，跳过（幂等）。"
-elif grep -q 'llvm\.download-ci-llvm=true' "$RUST_MK"; then
-  sed -i 's/llvm\.download-ci-llvm=true/llvm.download-ci-llvm=false/' "$RUST_MK"
-  if grep -q 'llvm\.download-ci-llvm=false' "$RUST_MK"; then
-    say "download-ci-llvm 已改成 false：$(grep -n 'download-ci-llvm' "$RUST_MK")"
+# pon_userspace 仍引用已删除的 feed rust 路径，改指核心 include 并去掉 rust/host 依赖
+for mk in feeds/pon_userspace/airoha-ponctl/Makefile feeds/pon_userspace/airoha-pon-daemons/Makefile; do
+  if [ -f "$mk" ]; then
+    sed -i 's|include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk|include $(INCLUDE_DIR)/rust-package.mk|' "$mk"
+    sed -i '/^PKG_BUILD_DEPENDS:=rust\/host$/d' "$mk"
+    grep -q 'INCLUDE_DIR)/rust-package.mk' "$mk" || die "rust include 路径未改成功: $mk"
+    say "已修正 rust 引用: $mk"
   else
-    die "Failed to disable download-ci-llvm in $RUST_MK"
+    warn "找不到 $mk，跳过 rust 引用修正"
   fi
-else
-  warn "$RUST_MK 里没有 download-ci-llvm 设置，上游可能已改结构，请人工确认。"
-fi
+done
 
 say "diy.sh 执行完毕。"
 
