@@ -398,9 +398,11 @@ done
 # pond 有外部依赖（aes/cmac）且无 vendor tarball，核心 rust-package.mk
 # 默认给 cargo 加 --offline 拉不到 crates（2026-12-28 an7583 实测）；
 # PKG_SKIP_DOWNLOAD:=1 让 cargo 在线拉依赖，同旧 feed 行为。
+# 必须插在 include package.mk 之后：package.mk 第14行会无条件
+# 覆盖 PKG_SKIP_DOWNLOAD，插在它前面会被清掉（2026-12-28 #44）。
 POND_MK="feeds/pon_userspace/airoha-pon-daemons/Makefile"
 if [ -f "$POND_MK" ] && ! grep -q '^PKG_SKIP_DOWNLOAD' "$POND_MK"; then
-  sed -i '/^PKG_BUILD_PARALLEL/a PKG_SKIP_DOWNLOAD:=1' "$POND_MK"
+  sed -i '/INCLUDE_DIR)\/rust-package.mk/a PKG_SKIP_DOWNLOAD:=1' "$POND_MK"
   grep -q '^PKG_SKIP_DOWNLOAD:=1' "$POND_MK" || die "PKG_SKIP_DOWNLOAD 插入失败: $POND_MK"
   say "已给 pond 打开 cargo 在线拉依赖"
 fi
