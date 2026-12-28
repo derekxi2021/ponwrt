@@ -377,14 +377,18 @@ done
 # pon_userspace 仍引用已删除的 feed rust 路径（immortalwrt/packages
 # 2026-12-16 提交 3a9f8b5 删除 lang/rust，工具链移入核心 tools/rust），
 # 改指核心 include 并去掉 rust/host 依赖；核心 rust-package.mk 会自己
-# 加 USE_RUST_TOOLCHAIN:libstd-rust 构建依赖。
+# 加 USE_RUST_TOOLCHAIN:libstd-rust 构建依赖；DEPENDS 里的
+# $(RUST_ARCH_DEPENDS) 换成 $(RUST_PKG_DEPENDS)，否则动态链的
+# libstd-<hash>.so 无运行时依赖、打包检查报错（2026-12-28 #42）。
 # 上游修好后 sed 无匹配、grep 断言仍过，自动变空操作。
 # —————————————————————————————————————
 for mk in feeds/pon_userspace/airoha-ponctl/Makefile feeds/pon_userspace/airoha-pon-daemons/Makefile; do
   if [ -f "$mk" ]; then
     sed -i 's|include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk|include $(INCLUDE_DIR)/rust-package.mk|' "$mk"
     sed -i '/^PKG_BUILD_DEPENDS:=rust\/host$/d' "$mk"
+    sed -i 's|$(RUST_ARCH_DEPENDS)|$(RUST_PKG_DEPENDS)|' "$mk"
     grep -q 'INCLUDE_DIR)/rust-package.mk' "$mk" || die "rust include 路径未改成功: $mk"
+    grep -q 'RUST_PKG_DEPENDS' "$mk" || die "RUST_PKG_DEPENDS 未改成功: $mk"
     say "已修正 rust 引用: $mk"
   else
     warn "找不到 $mk，跳过 rust 引用修正"
@@ -393,7 +397,7 @@ done
 
 say "diy.sh 执行完毕。"
 
-# ===========================================================================
+# ============================================================================
 # 以后要加东西，直接往下写即可，例如：
 #
 #   # 改默认主题
@@ -407,4 +411,4 @@ say "diy.sh 执行完毕。"
 #   # git -C feeds/passwall2 checkout -q ab1e812ec57ac7be0e213532f60ef4c46e76d962
 #   # git -C feeds/passwall_packages checkout -q c6d4772cea9bec6adc66261be2c3e6679a595250
 #   # 注意：钉版要在上面的 feeds install 之前做，才需要重新 install
-# ===========================================================================
+# ============================================================================
