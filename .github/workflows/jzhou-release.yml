@@ -143,7 +143,8 @@ jobs:
           echo "hash=$(cat /tmp/cfg_hash.txt)" >> "$GITHUB_OUTPUT"
 
           {
-            grep -vE '^[[:space:]]*(#|$)' "source/configs/${{ matrix.target }}.config" 2>/dev/null || true
+            grep -vE '^[[:space:]]*(#|$)' "source/configs/an7581.config" 2>/dev/null || true
+            grep -vE '^[[:space:]]*(#|$)' "source/configs/an7583.config" 2>/dev/null || true
             grep -vE '^[[:space:]]*(#|$)' "source/configs/release.config" 2>/dev/null || true
             grep -vE '^[[:space:]]*(#|$)' "source/feeds.conf.default" 2>/dev/null || true
             grep -vE '^[[:space:]]*(#|$)' "source/diy.sh" 2>/dev/null || true
@@ -174,9 +175,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: /home/runner/.ccache
-          key: ponwrt-jzhou-ccache-${{ matrix.target }}-${{ steps.cache_hash.outputs.ccache_hash }}
+          key: ponwrt-jzhou-ccache-${{ steps.cache_hash.outputs.ccache_hash }}
           restore-keys: |
-            ponwrt-jzhou-ccache-${{ matrix.target }}-
+            ponwrt-jzhou-ccache-
 
       - name: Cache Go build cache
         id: cache_go
@@ -375,7 +376,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: /home/runner/.ccache
-          key: ponwrt-jzhou-ccache-${{ matrix.target }}-${{ steps.cache_hash.outputs.ccache_hash }}-${{ github.run_id }}
+          key: ponwrt-jzhou-ccache-${{ steps.cache_hash.outputs.ccache_hash }}-${{ github.run_id }}-${{ matrix.target }}
 
       - name: Collect itb images
         working-directory: work
