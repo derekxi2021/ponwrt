@@ -407,6 +407,121 @@ if [ -f "$POND_MK" ] && ! grep -q '^PKG_SKIP_DOWNLOAD' "$POND_MK"; then
   say "已给 pond 打开 cargo 在线拉依赖"
 fi
 
+# 恢复 PassWall2 NaiveProxy 节点类型（上游 2026-08-16 commit 0b0e8ccf 删除，
+# 理由是 sing-box 已支持 naive，但 feed 的 sing-box 无 with_naive_outbound 标签，
+# 界面里实际用不了，故把旧 naive 核心类型恢复回来）
+PW2_LUCI="feeds/passwall2/luci-app-passwall2"
+if [ -d "$PW2_LUCI" ]; then
+  # 1) 节点类型表单
+  cat > "$PW2_LUCI/luasrc/model/cbi/passwall2/client/type/6_naive.lua" << 'LUAEOF'
+if not api.is_finded("naive") then
+	return
+end
+
+-- [[ Naive ]]
+local m, s1 = ...
+local type_name = "Naiveproxy"
+
+s1.fields["type"]:value(type_name, "NaiveProxy")
+
+if s1.val["type"] ~= type_name then
+	return
+end
+
+local s = NamedSection(m, arg[1], "server")
+s.type_name = type_name
+s.option_prefix = "naive_"
+
+o = s:option(ListValue, "protocol", translate("Protocol"))
+o:value("https", translate("HTTPS"))
+o:value("quic", translate("QUIC"))
+
+o = s:option(Value, "address", translate("Address (Support Domain Name)"))
+
+o = s:option(Value, "port", translate("Port"))
+o.datatype = "port"
+
+o = s:option(Value, "username", translate("Username"))
+
+o = s:option(Value, "password", translate("Password"))
+o.password = true
+
+api.type_cbi_section(s1, s)
+LUAEOF
+
+  # 2) 配置生成工具
+  cat > "$PW2_LUCI/luasrc/passwall2/util_naiveproxy.lua" << 'LUAEOF'
+module("luci.passwall2.util_navieproxy", package.seeall)
+local api = require "luci.passwall2.api"
+local jsonc = api.jsonc
+
+function gen_config(var)
+	local node_id = var["node"]
+	if not node_id then
+		print("node Cannot be empty!")
+		return
+	end
+	local node = api.uci_get_c(node_id)
+	local run_type = var["run_type"]
+	local local_addr = var["local_addr"]
+	local local_port = var["local_port"]
+	local server_host = var["server_host"] or (node.address or ""):lower()
+	local server_port = var["server_port"] or node.port
+
+	if api.is_ipv6(server_host) then
+		server_host = api.get_ipv6_full(server_host)
+	end
+	local server = server_host .. ":" .. server_port
+
+	local config = {
+		listen = run_type .. "://" .. local_addr .. ":" .. local_port,
+		proxy = node.protocol .. "://" .. node.username .. ":" .. node.password .. "@" .. server
+	}
+
+	return jsonc.stringify(config, 1)
+end
+
+_G.gen_config = gen_config
+
+if arg[1] then
+	local func =_G[arg[1]]
+	if func then
+		local var = nil
+		if arg[2] then
+			var = jsonc.parse(arg[2])
+		end
+		print(func(var))
+	end
+end
+LUAEOF
+
+  # 3) app.sh: 注册 util 并恢复 naiveproxy 运行分支
+  APP_SH="$PW2_LUCI/root/usr/share/passwall2/app.sh"
+  if [ -f "$APP_SH" ] && ! grep -q "UTIL_NAIVE" "$APP_SH"; then
+    sed -i '/^UTIL_XRAY=/a UTIL_NAIVE=$LUA_UTIL_PATH/util_naiveproxy.lua' "$APP_SH"
+    python3 - "$APP_SH" << 'PYEOF'
+import sys
+path = sys.argv[1]
+src = open(path, encoding="utf-8").read()
+branch = """\tnaiveproxy)
+\t\tjson_add_string "local_addr" "${bind}"
+\t\tjson_add_string "local_port" "${socks_port}"
+\t\tjson_add_string "run_type" "socks"
+\t\tlocal _json_arg="$(json_dump)"
+\t\tlua $UTIL_NAIVE gen_config "${_json_arg}" > $config_file
+\t\t[ -z "$no_run" ] && ln_run ${QUEUE_RUN} "$(first_type naive)" naive $log_file "$config_file"
+\t;;
+"""
+marker = "\tssr)\n"
+assert marker in src, "ssr branch not found in app.sh"
+src = src.replace(marker, branch + marker, 1)
+open(path, "w", encoding="utf-8").write(src)
+print("app.sh naiveproxy branch restored")
+PYEOF
+  fi
+  say "Restored PassWall2 NaiveProxy node type."
+fi
+
 say "diy.sh 执行完毕。"
 
 # ============================================================================
