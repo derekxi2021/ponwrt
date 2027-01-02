@@ -335,26 +335,6 @@ find feeds/pon_drivers/ package/feeds/pon_drivers/ -name "*.c" -exec sed -i '/PL
 # —————————————————————————————————————
 sed -i '/define Device\/nokia_xg-040g-mf-common/,/endef/ s/airoha-pond/airoha-pond -wpad-openssl -hostapd-common -iwinfo/' target/linux/airoha/image/an7583.mk
 
-# ========================================================
-# 1. 检查仓库中是否已存在 airoha-qos，若不存在则直接从 PR #70 提取文件
-# ========================================================
-if ! find package/ feeds/ -maxdepth 4 -name "*airoha-qos*" | grep -q .; then
-  echo "未检测到 airoha-qos，正在从上游 PR #70 提取文件..."
-  UPSTREAM_REPO="https://github.com/pbs05/ponwrt.git"
-  git fetch --depth=1 "$UPSTREAM_REPO" pull/70/head:pr-70
-
-  # 自动找出 PR #70 中涉及 airoha-qos 和 target/linux/airoha 的所有文件并直接提取
-  git ls-tree -r --name-only pr-70 | grep -E "(airoha-qos|target/linux/airoha/)" | xargs -r git checkout pr-70 --
-fi
-
-# ========================================================
-# 2. 确保 .config 中已启用 airoha-qos 及前端
-# ========================================================
-cat << 'EOF' >> .config
-CONFIG_PACKAGE_airoha-qos=y
-CONFIG_PACKAGE_luci-app-airoha-qos=y
-EOF
-
 # —————————————————————————————————————
 # 禁用 shadowsocks-rust / PassWall2 Rust 客户端（代理不用 Rust；
 # ponctl/pond 的 Rust 由核心预编译工具链提供，见 release.config 的
@@ -521,76 +501,6 @@ PYEOF
   fi
   say "Restored PassWall2 NaiveProxy node type."
 fi
-
-# AFE 系列补丁（250-01/250-02/251/252）上游化自动判定（2027-01-02）：
-# 内核 6.18.67 已自带 AN7581 AFE 驱动，250-01 重复套用 FAILED。
-# 判定法：拿内核 tarball 解出 sound/ 子树，对每个补丁反向 dry-run，
-# 能反向套 = 内容已在内核里 = 删除补丁；不能 = 保留。
-# 按逆序判定并实际反向剥离，避免后序补丁改同一文件干扰前序判定。
-# tarball 优先用 dl 缓存，没有就下载；都失败则回退版本判定（仅 250-01）。
-AFE_PATCHES="target/linux/airoha/patches-6.18/250-01-v7.4-ASoC-airoha-Add-AFE-driver-for-Airoha-AN7581.patch
-target/linux/airoha/patches-6.18/250-02-v7.4-ASoC-airoha-Add-machine-driver-for-Airoha-AN7581.patch
-target/linux/airoha/patches-6.18/251-v7.4-ASoC-airoha-Fix-sparse-warning-for-AN7581-AFE-PCM.patch
-target/linux/airoha/patches-6.18/252-v7.5-ASoC-airoha-Add-support-for-AN7581-PCM-driver.patch"
-KVER_FILE="target/linux/generic/kernel-6.18"
-KPOINT=""
-[ -f "$KVER_FILE" ] && KPOINT=$(sed -n 's/^LINUX_VERSION-6\.18 = \.\([0-9]*\).*/\1/p' "$KVER_FILE")
-AFE_TMP=$(mktemp -d)
-AFE_TARBALL=""
-# 只认与当前钉版点版本一致的 tarball，dl 里可能有旧版缓存，拿旧版判定必错
-for f in dl/linux-6.18."$KPOINT".tar.*; do
-  [ -f "$f" ] && AFE_TARBALL="$f" && break
-done
-if [ -z "$AFE_TARBALL" ] && [ -n "$KPOINT" ]; then
-  if curl -fSL --retry 2 "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.$KPOINT.tar.xz" -o "$AFE_TMP/linux.tar.xz"; then
-    AFE_TARBALL="$AFE_TMP/linux.tar.xz"
-  fi
-fi
-AFE_JUDGED=0
-if [ -n "$AFE_TARBALL" ]; then
-  mkdir -p "$AFE_TMP/src"
-  if tar -xf "$AFE_TARBALL" -C "$AFE_TMP/src" --strip-components=1 --wildcards \
-       '*/sound/soc/*' '*/MAINTAINERS' '*/Documentation/devicetree/bindings/sound/*' 2>/dev/null; then
-    AFE_JUDGED=1
-    # 已实证上游化的先删（2027-01-02 两轮构建：6.18.67 自带 AFE+machine 驱动）
-    if [ -n "$KPOINT" ] && [ "$KPOINT" -ge 67 ]; then
-      rm -f target/linux/airoha/patches-6.18/250-01-v7.4-ASoC-airoha-Add-AFE-driver-for-Airoha-AN7581.patch
-      rm -f target/linux/airoha/patches-6.18/250-02-v7.4-ASoC-airoha-Add-machine-driver-for-Airoha-AN7581.patch
-      rm -f target/linux/airoha/patches-6.18/251-v7.4-ASoC-airoha-Fix-sparse-warning-for-AN7581-AFE-PCM.patch
-      say "已实证上游化，先删除: 250-01/250-02/251（内核 6.18.$KPOINT）"
-    fi
-    for patch_file in $(echo "$AFE_PATCHES" | tac); do
-      [ -f "$patch_file" ] || continue
-      # 主判定：补丁新建的文件在内核里已存在 = 已上游化
-      # （上游合并常改上下文，反向试套精确匹配太严，会误判保留）
-      NEW_FILES=$(awk '/^--- \/dev\/null/{getline; if ($0 ~ /^\+\+\+ b\//) print substr($0,7)}' "$patch_file")
-      UPSTREAM=0
-      if [ -n "$NEW_FILES" ]; then
-        UPSTREAM=1
-        for nf in $NEW_FILES; do
-          [ -f "$AFE_TMP/src/$nf" ] || UPSTREAM=0
-        done
-      elif patch -d "$AFE_TMP/src" -p1 --dry-run -R -f -s < "$patch_file" >/dev/null 2>&1; then
-        UPSTREAM=1
-      fi
-      if [ "$UPSTREAM" = 1 ]; then
-        rm -f "$patch_file"
-        say "补丁已上游化，删除: $(basename "$patch_file")"
-      else
-        say "补丁未上游化，保留: $(basename "$patch_file")"
-      fi
-    done
-  fi
-fi
-if [ "$AFE_JUDGED" = 0 ]; then
-  warn "AFE 补丁反向判定不可用（无 tarball），回退版本判定"
-  if [ -n "$KPOINT" ] && [ "$KPOINT" -ge 67 ]; then
-    rm -f target/linux/airoha/patches-6.18/250-01-v7.4-ASoC-airoha-Add-AFE-driver-for-Airoha-AN7581.patch
-    rm -f target/linux/airoha/patches-6.18/250-02-v7.4-ASoC-airoha-Add-machine-driver-for-Airoha-AN7581.patch
-    say "内核 6.18.$KPOINT 已自带 AFE+machine 驱动，已删除补丁 250-01/250-02"
-  fi
-fi
-rm -rf "$AFE_TMP"
 
 say "diy.sh 执行完毕。"
 
