@@ -522,6 +522,21 @@ PYEOF
   say "Restored PassWall2 NaiveProxy node type."
 fi
 
+# AFE 补丁 250-01 自动判定：内核 >= 6.18.67 已自带 AN7581 AFE 驱动，
+# 补丁重复套用会 FAILED；旧内核仍需该补丁。按 generic 层钉的点版本判断，
+# 上游删掉补丁或内核回退时本段自动变空操作（2027-01-02 构建实证）。
+AFE_PATCH="target/linux/airoha/patches-6.18/250-01-v7.4-ASoC-airoha-Add-AFE-driver-for-Airoha-AN7581.patch"
+KVER_FILE="target/linux/generic/kernel-6.18"
+if [ -f "$AFE_PATCH" ] && [ -f "$KVER_FILE" ]; then
+  KPOINT=$(sed -n 's/^LINUX_VERSION-6\.18 = \.\([0-9]*\).*/\1/p' "$KVER_FILE")
+  if [ -n "$KPOINT" ] && [ "$KPOINT" -ge 67 ]; then
+    rm -f "$AFE_PATCH"
+    say "内核 6.18.$KPOINT 已自带 AFE 驱动，已删除补丁 250-01"
+  else
+    say "内核 6.18.${KPOINT:-?} 未自带 AFE 驱动，保留补丁 250-01"
+  fi
+fi
+
 say "diy.sh 执行完毕。"
 
 # ============================================================================
