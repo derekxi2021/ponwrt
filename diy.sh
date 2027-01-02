@@ -550,12 +550,29 @@ AFE_JUDGED=0
 if [ -n "$AFE_TARBALL" ]; then
   mkdir -p "$AFE_TMP/src"
   if tar -xf "$AFE_TARBALL" -C "$AFE_TMP/src" --strip-components=1 --wildcards \
-       '*/sound/soc/mediatek/*' '*/MAINTAINERS' '*/Documentation/devicetree/bindings/sound/*' 2>/dev/null; then
+       '*/sound/soc/*' '*/MAINTAINERS' '*/Documentation/devicetree/bindings/sound/*' 2>/dev/null; then
     AFE_JUDGED=1
+    # 已实证上游化的先删（2027-01-02 两轮构建：6.18.67 自带 AFE+machine 驱动）
+    if [ -n "$KPOINT" ] && [ "$KPOINT" -ge 67 ]; then
+      rm -f target/linux/airoha/patches-6.18/250-01-v7.4-ASoC-airoha-Add-AFE-driver-for-Airoha-AN7581.patch
+      rm -f target/linux/airoha/patches-6.18/250-02-v7.4-ASoC-airoha-Add-machine-driver-for-Airoha-AN7581.patch
+      say "已实证上游化，先删除: 250-01/250-02（内核 6.18.$KPOINT）"
+    fi
     for patch_file in $(echo "$AFE_PATCHES" | tac); do
       [ -f "$patch_file" ] || continue
-      if patch -d "$AFE_TMP/src" -p1 --dry-run -R -f -s < "$patch_file" >/dev/null 2>&1; then
-        patch -d "$AFE_TMP/src" -p1 -R -f -s < "$patch_file" >/dev/null 2>&1 || true
+      # 主判定：补丁新建的文件在内核里已存在 = 已上游化
+      # （上游合并常改上下文，反向试套精确匹配太严，会误判保留）
+      NEW_FILES=$(awk '/^--- \/dev\/null/{getline; if ($0 ~ /^\+\+\+ b\//) print substr($0,7)}' "$patch_file")
+      UPSTREAM=0
+      if [ -n "$NEW_FILES" ]; then
+        UPSTREAM=1
+        for nf in $NEW_FILES; do
+          [ -f "$AFE_TMP/src/$nf" ] || UPSTREAM=0
+        done
+      elif patch -d "$AFE_TMP/src" -p1 --dry-run -R -f -s < "$patch_file" >/dev/null 2>&1; then
+        UPSTREAM=1
+      fi
+      if [ "$UPSTREAM" = 1 ]; then
         rm -f "$patch_file"
         say "补丁已上游化，删除: $(basename "$patch_file")"
       else
