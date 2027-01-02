@@ -548,7 +548,7 @@ fi
 AFE_JUDGED=0
 if [ -n "$AFE_TARBALL" ]; then
   mkdir -p "$AFE_TMP/src"
-  if tar -xf "$AFE_TARBALL" -C "$AFE_TMP/src" --strip-components=1 \
+  if tar -xf "$AFE_TARBALL" -C "$AFE_TMP/src" --strip-components=1 --wildcards \
        '*/sound/soc/mediatek/*' '*/MAINTAINERS' '*/Documentation/devicetree/bindings/sound/*' 2>/dev/null; then
     AFE_JUDGED=1
     for patch_file in $(echo "$AFE_PATCHES" | tac); do
