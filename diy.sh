@@ -522,21 +522,6 @@ PYEOF
   say "Restored PassWall2 NaiveProxy node type."
 fi
 
-# AFE 补丁 250-01 自动判定：内核 >= 6.18.67 已自带 AN7581 AFE 驱动，
-# 补丁重复套用会 FAILED；旧内核仍需该补丁。按 generic 层钉的点版本判断，
-# 上游删掉补丁或内核回退时本段自动变空操作（2027-01-02 构建实证）。
-AFE_PATCH="target/linux/airoha/patches-6.18/250-01-v7.4-ASoC-airoha-Add-AFE-driver-for-Airoha-AN7581.patch"
-KVER_FILE="target/linux/generic/kernel-6.18"
-if [ -f "$AFE_PATCH" ] && [ -f "$KVER_FILE" ]; then
-  KPOINT=$(sed -n 's/^LINUX_VERSION-6\.18 = \.\([0-9]*\).*/\1/p' "$KVER_FILE")
-  if [ -n "$KPOINT" ] && [ "$KPOINT" -ge 67 ]; then
-    rm -f "$AFE_PATCH"
-    say "内核 6.18.$KPOINT 已自带 AFE 驱动，已删除补丁 250-01"
-  else
-    say "内核 6.18.${KPOINT:-?} 未自带 AFE 驱动，保留补丁 250-01"
-  fi
-fi
-
 # AFE 系列补丁（250-01/250-02/251/252）上游化自动判定（2027-01-02）：
 # 内核 6.18.67 已自带 AN7581 AFE 驱动，250-01 重复套用 FAILED。
 # 判定法：拿内核 tarball 解出 sound/ 子树，对每个补丁反向 dry-run，
@@ -556,7 +541,7 @@ for f in dl/linux-6.18.*.tar.*; do
   [ -f "$f" ] && AFE_TARBALL="$f" && break
 done
 if [ -z "$AFE_TARBALL" ] && [ -n "$KPOINT" ]; then
-  if curl -fsSL "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.$KPOINT.tar.xz" -o "$AFE_TMP/linux.tar.xz"; then
+  if curl -fSL --retry 2 "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.$KPOINT.tar.xz" -o "$AFE_TMP/linux.tar.xz"; then
     AFE_TARBALL="$AFE_TMP/linux.tar.xz"
   fi
 fi
@@ -580,10 +565,10 @@ if [ -n "$AFE_TARBALL" ]; then
 fi
 if [ "$AFE_JUDGED" = 0 ]; then
   warn "AFE 补丁反向判定不可用（无 tarball），回退版本判定"
-  AFE_PATCH="target/linux/airoha/patches-6.18/250-01-v7.4-ASoC-airoha-Add-AFE-driver-for-Airoha-AN7581.patch"
-  if [ -f "$AFE_PATCH" ] && [ -n "$KPOINT" ] && [ "$KPOINT" -ge 67 ]; then
-    rm -f "$AFE_PATCH"
-    say "内核 6.18.$KPOINT 已自带 AFE 驱动，已删除补丁 250-01"
+  if [ -n "$KPOINT" ] && [ "$KPOINT" -ge 67 ]; then
+    rm -f target/linux/airoha/patches-6.18/250-01-v7.4-ASoC-airoha-Add-AFE-driver-for-Airoha-AN7581.patch
+    rm -f target/linux/airoha/patches-6.18/250-02-v7.4-ASoC-airoha-Add-machine-driver-for-Airoha-AN7581.patch
+    say "内核 6.18.$KPOINT 已自带 AFE+machine 驱动，已删除补丁 250-01/250-02"
   fi
 fi
 rm -rf "$AFE_TMP"
