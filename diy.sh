@@ -537,7 +537,8 @@ KPOINT=""
 [ -f "$KVER_FILE" ] && KPOINT=$(sed -n 's/^LINUX_VERSION-6\.18 = \.\([0-9]*\).*/\1/p' "$KVER_FILE")
 AFE_TMP=$(mktemp -d)
 AFE_TARBALL=""
-for f in dl/linux-6.18.*.tar.*; do
+# 只认与当前钉版点版本一致的 tarball，dl 里可能有旧版缓存，拿旧版判定必错
+for f in dl/linux-6.18."$KPOINT".tar.*; do
   [ -f "$f" ] && AFE_TARBALL="$f" && break
 done
 if [ -z "$AFE_TARBALL" ] && [ -n "$KPOINT" ]; then
