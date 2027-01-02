@@ -556,7 +556,8 @@ if [ -n "$AFE_TARBALL" ]; then
     if [ -n "$KPOINT" ] && [ "$KPOINT" -ge 67 ]; then
       rm -f target/linux/airoha/patches-6.18/250-01-v7.4-ASoC-airoha-Add-AFE-driver-for-Airoha-AN7581.patch
       rm -f target/linux/airoha/patches-6.18/250-02-v7.4-ASoC-airoha-Add-machine-driver-for-Airoha-AN7581.patch
-      say "已实证上游化，先删除: 250-01/250-02（内核 6.18.$KPOINT）"
+      rm -f target/linux/airoha/patches-6.18/251-v7.4-ASoC-airoha-Fix-sparse-warning-for-AN7581-AFE-PCM.patch
+      say "已实证上游化，先删除: 250-01/250-02/251（内核 6.18.$KPOINT）"
     fi
     for patch_file in $(echo "$AFE_PATCHES" | tac); do
       [ -f "$patch_file" ] || continue
