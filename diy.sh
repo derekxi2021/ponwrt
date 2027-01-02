@@ -537,6 +537,57 @@ if [ -f "$AFE_PATCH" ] && [ -f "$KVER_FILE" ]; then
   fi
 fi
 
+# AFE 系列补丁（250-01/250-02/251/252）上游化自动判定（2027-01-02）：
+# 内核 6.18.67 已自带 AN7581 AFE 驱动，250-01 重复套用 FAILED。
+# 判定法：拿内核 tarball 解出 sound/ 子树，对每个补丁反向 dry-run，
+# 能反向套 = 内容已在内核里 = 删除补丁；不能 = 保留。
+# 按逆序判定并实际反向剥离，避免后序补丁改同一文件干扰前序判定。
+# tarball 优先用 dl 缓存，没有就下载；都失败则回退版本判定（仅 250-01）。
+AFE_PATCHES="target/linux/airoha/patches-6.18/250-01-v7.4-ASoC-airoha-Add-AFE-driver-for-Airoha-AN7581.patch
+target/linux/airoha/patches-6.18/250-02-v7.4-ASoC-airoha-Add-machine-driver-for-Airoha-AN7581.patch
+target/linux/airoha/patches-6.18/251-v7.4-ASoC-airoha-Fix-sparse-warning-for-AN7581-AFE-PCM.patch
+target/linux/airoha/patches-6.18/252-v7.5-ASoC-airoha-Add-support-for-AN7581-PCM-driver.patch"
+KVER_FILE="target/linux/generic/kernel-6.18"
+KPOINT=""
+[ -f "$KVER_FILE" ] && KPOINT=$(sed -n 's/^LINUX_VERSION-6\.18 = \.\([0-9]*\).*/\1/p' "$KVER_FILE")
+AFE_TMP=$(mktemp -d)
+AFE_TARBALL=""
+for f in dl/linux-6.18.*.tar.*; do
+  [ -f "$f" ] && AFE_TARBALL="$f" && break
+done
+if [ -z "$AFE_TARBALL" ] && [ -n "$KPOINT" ]; then
+  if curl -fsSL "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.$KPOINT.tar.xz" -o "$AFE_TMP/linux.tar.xz"; then
+    AFE_TARBALL="$AFE_TMP/linux.tar.xz"
+  fi
+fi
+AFE_JUDGED=0
+if [ -n "$AFE_TARBALL" ]; then
+  mkdir -p "$AFE_TMP/src"
+  if tar -xf "$AFE_TARBALL" -C "$AFE_TMP/src" --strip-components=1 \
+       '*/sound/soc/mediatek/*' '*/MAINTAINERS' '*/Documentation/devicetree/bindings/sound/*' 2>/dev/null; then
+    AFE_JUDGED=1
+    for patch_file in $(echo "$AFE_PATCHES" | tac); do
+      [ -f "$patch_file" ] || continue
+      if patch -d "$AFE_TMP/src" -p1 --dry-run -R -f -s < "$patch_file" >/dev/null 2>&1; then
+        patch -d "$AFE_TMP/src" -p1 -R -f -s < "$patch_file" >/dev/null 2>&1 || true
+        rm -f "$patch_file"
+        say "补丁已上游化，删除: $(basename "$patch_file")"
+      else
+        say "补丁未上游化，保留: $(basename "$patch_file")"
+      fi
+    done
+  fi
+fi
+if [ "$AFE_JUDGED" = 0 ]; then
+  warn "AFE 补丁反向判定不可用（无 tarball），回退版本判定"
+  AFE_PATCH="target/linux/airoha/patches-6.18/250-01-v7.4-ASoC-airoha-Add-AFE-driver-for-Airoha-AN7581.patch"
+  if [ -f "$AFE_PATCH" ] && [ -n "$KPOINT" ] && [ "$KPOINT" -ge 67 ]; then
+    rm -f "$AFE_PATCH"
+    say "内核 6.18.$KPOINT 已自带 AFE 驱动，已删除补丁 250-01"
+  fi
+fi
+rm -rf "$AFE_TMP"
+
 say "diy.sh 执行完毕。"
 
 # ============================================================================
